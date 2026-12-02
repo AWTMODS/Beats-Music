@@ -84,29 +84,37 @@ jobs:
 
             - name: Create google-services.json
               shell: powershell
+              env:
+                GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
               run: |
-                  if ("${{ secrets.GOOGLE_SERVICES_JSON }}" -ne "") {
-                    [IO.File]::WriteAllText("./android/app/google-services.json", '${{ secrets.GOOGLE_SERVICES_JSON }}')
+                  if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_SERVICES_JSON)) {
+                    [IO.File]::WriteAllText("./android/app/google-services.json", $env:GOOGLE_SERVICES_JSON)
                   }
 
             - name: Create keystore file
               shell: powershell
+              env:
+                KEY_STORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.KEY_STORE }}
               run: |
-                  $b64 = "${{ secrets.KEY_STORE }}"
-                  if ($b64 -ne "") {
+                  if (-not [string]::IsNullOrWhiteSpace($env:KEY_STORE_B64)) {
                     $filename = "./android/Beats.jks"
-                    $bytes = [Convert]::FromBase64String($b64)
+                    $bytes = [Convert]::FromBase64String($env:KEY_STORE_B64)
                     [IO.File]::WriteAllBytes($filename, $bytes)
                   }
             
             - name: Create Keystore properties
               shell: powershell
+              env:
+                KEY_STORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.KEY_STORE }}
+                KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+                STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+                KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
               run: |
-                  if ("${{ secrets.KEY_STORE }}" -ne "") {
+                  if (-not [string]::IsNullOrWhiteSpace($env:KEY_STORE_B64)) {
                     "storeFile=Beats.jks" | Out-File -FilePath "./android/key.properties" -Encoding ascii
-                    "keyPassword=${{ secrets.KEY_PASSWORD }}" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
-                    "storePassword=${{ secrets.STORE_PASSWORD }}" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
-                    "keyAlias=${{ secrets.KEY_ALIAS }}" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
+                    "keyPassword=$env:KEY_PASSWORD" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
+                    "storePassword=$env:STORE_PASSWORD" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
+                    "keyAlias=$env:KEY_ALIAS" | Out-File -FilePath "./android/key.properties" -Append -Encoding ascii
                   }
             
             - name: Build Android APKs
