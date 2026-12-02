@@ -112,14 +112,14 @@ jobs:
             echo "VERSION=$ver" >> $env:GITHUB_ENV
         
       - name: Build Android App
-        run: flutter build apk --release --build-number ${{github.run_number}}
+        run: flutter build apk --release
 
       - name: Rename APK file
         shell: powershell
         run: Rename-Item -Path "build/app/outputs/flutter-apk/app-release.apk" -NewName "Beats_tunes_android_v$env:VERSION+${{github.run_number}}.apk"
 
       - name: Build Windows App
-        run: flutter build windows --release --build-number ${{github.run_number}}
+        run: flutter build windows --release
 
       - name: Verify Windows Binary
         shell: powershell

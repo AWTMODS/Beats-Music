@@ -79,8 +79,11 @@ jobs:
               run: |
                   $vLine = Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)' | Select-Object -First 1
                   if (-not $vLine) { Write-Error 'version not found in pubspec.yaml'; exit 1 }
-                  $ver = $vLine.Matches[0].Groups[1].Value.Split('+')[0]
+                  $parts = $vLine.Matches[0].Groups[1].Value.Split('+')
+                  $ver = $parts[0]
+                  $buildNum = if ($parts.Count -gt 1 -and $parts[1]) { $parts[1] } else { "${{github.run_number}}" }
                   echo "VERSION=$ver" >> $env:GITHUB_ENV
+                  echo "BUILD_NUMBER=$buildNum" >> $env:GITHUB_ENV
 
             - name: Create google-services.json
               shell: powershell
@@ -118,10 +121,10 @@ jobs:
                   }
             
             - name: Build Android APKs
-              run: flutter build apk --release --split-per-abi --build-number ${{github.run_number}}
+              run: flutter build apk --release --split-per-abi
 
             - name: Build Android AAB
-              run: flutter build appbundle --release --build-number ${{github.run_number}}
+              run: flutter build appbundle --release
 
             - name: Verify Sign
               run: |
@@ -141,10 +144,10 @@ jobs:
                   Rename-Item -Path "build/app/outputs/flutter-apk/app-x86_64-release.apk" -NewName "Beats_tunes_android_v$env:VERSION+${{github.run_number}}_x86_64.apk"
 
             - name: Build Windows App
-              run: flutter build windows --release --build-number ${{github.run_number}}
+              run: flutter build windows --release
             
             - name: Create build-number.txt file
-              run: echo ${{github.run_number}} > build-number.txt
+              run: echo $env:BUILD_NUMBER > build-number.txt
 
             - name: Verify Windows Binary
               shell: powershell
@@ -189,15 +192,15 @@ jobs:
               run: |
                 $json = Get-Content update.json | ConvertFrom-Json
                 $json.android.version = "$env:VERSION"
-                $json.android.build = "${{github.run_number}}"
+                $json.android.build = "$env:BUILD_NUMBER"
                 $json.android.url = "https://github.com/AWTMODS/Beats-Music/releases/download/v$env:VERSION%2B${{github.run_number}}/Beats_tunes_android_v$env:VERSION%2B${{github.run_number}}_universal.apk"
                 
                 $json.windows.version = "$env:VERSION"
-                $json.windows.build = "${{github.run_number}}"
+                $json.windows.build = "$env:BUILD_NUMBER"
                 $json.windows.url = "https://github.com/AWTMODS/Beats-Music/releases/download/v$env:VERSION%2B${{github.run_number}}/Beats_tunes_windows_x64_v$env:VERSION%2B${{github.run_number}}.zip"
                 
                 $json.linux.version = "$env:VERSION"
-                $json.linux.build = "${{github.run_number}}"
+                $json.linux.build = "$env:BUILD_NUMBER"
                 $json.linux.url = "https://github.com/AWTMODS/Beats-Music/releases/download/v$env:VERSION%2B${{github.run_number}}/Beats_tunes_linux_x64_v$env:VERSION%2B${{github.run_number}}.tar.gz"
                 
                 $json | ConvertTo-Json | Set-Content update.json
@@ -248,7 +251,7 @@ jobs:
                 echo "VERSION=$VERSION" >> $GITHUB_ENV
 
             - name: Build Linux App
-              run: flutter build linux --release --build-number ${{github.run_number}}
+              run: flutter build linux --release
 
             - name: Compress Linux Build
               run: |
