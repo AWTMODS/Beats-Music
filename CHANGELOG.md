@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.5] - 2026-12-02
+
+### Fixed
+- **Release Signing**: Configured CI release signing secrets so official Android builds are signed with the Beats Music release keystore (matching `v1.7.9` and earlier releases for seamless in-place updates).
+- **Automated `update.json` & CI**: Fixed `Build & Release` detached-HEAD push for `update.json` and release workflow stability.
+
 ## [1.8.0] - 2026-11-25
 
 ### Added
