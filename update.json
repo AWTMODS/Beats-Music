@@ -2,16 +2,16 @@
     "android":  {
                     "version":  "1.8.8",
                     "build":  "26122001",
-                    "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B14/Beats_tunes_android_v1.8.8%2B14_universal.apk"
+                    "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B15/Beats_tunes_android_v1.8.8%2B15_universal.apk"
                 },
     "windows":  {
                     "version":  "1.8.8",
                     "build":  "26122001",
-                    "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B14/Beats_tunes_windows_x64_v1.8.8%2B14.zip"
+                    "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B15/Beats_tunes_windows_x64_v1.8.8%2B15.zip"
                 },
     "linux":  {
                   "version":  "1.8.8",
                   "build":  "26122001",
-                  "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B14/Beats_tunes_linux_x64_v1.8.8%2B14.tar.gz"
+                  "url":  "https://github.com/AWTMODS/Beats-Music/releases/download/v1.8.8%2B15/Beats_tunes_linux_x64_v1.8.8%2B15.tar.gz"
               }
 }
