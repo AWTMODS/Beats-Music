@@ -1,4 +1,5 @@
 import 'package:beats_music/core/constants/route_paths.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/screens/widgets/global_footer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,6 +34,7 @@ class AppRouter {
   static final globalRouter = GoRouter(
     initialLocation: initialRoute,
     navigatorKey: globalRouterKey,
+    observers: [AppRouteObserver()],
     routes: [
       GoRoute(
         path: '/',

@@ -4,6 +4,7 @@ import 'dart:developer';
 import 'package:beats_music/core/events/global_event_bus.dart';
 import 'package:beats_music/core/constants/setting_keys.dart';
 import 'package:beats_music/core/models/exported.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/plugins/errors/plugin_exceptions.dart';
 import 'package:beats_music/plugins/utils/media_id.dart';
 import 'package:beats_music/services/db/dao/download_dao.dart';
@@ -42,9 +43,9 @@ class MediaResolverService {
     required DownloadDAO downloadDao,
     required SettingsDAO settingsDao,
     required PluginService pluginService,
-  })  : _downloadDao = downloadDao,
-        _settingsDao = settingsDao,
-        _pluginService = pluginService;
+  }) : _downloadDao = downloadDao,
+       _settingsDao = settingsDao,
+       _pluginService = pluginService;
 
   /// Factory that creates its own DAO instances from [DBProvider.db].
   factory MediaResolverService.create(PluginService pluginService) {
@@ -72,8 +73,12 @@ class MediaResolverService {
       }
     }
 
-    unawaited(pending.then<void>((_) => clear(),
-        onError: (Object error, StackTrace stack) => clear()));
+    unawaited(
+      pending.then<void>(
+        (_) => clear(),
+        onError: (Object error, StackTrace stack) => clear(),
+      ),
+    );
     return pending;
   }
 
@@ -112,10 +117,10 @@ class MediaResolverService {
       );
     }
 
-    log(
-        'Resolving streams for "${track.title}" '
-        '(plugin: ${parts.pluginId}, id: ${parts.localId})',
-        name: 'MediaResolverService');
+    AppLogger.info(
+      'MediaResolver',
+      'Resolving streams for "${track.title}" (plugin: ${parts.pluginId}, id: ${parts.localId})',
+    );
 
     PluginResponse response;
     try {
@@ -125,17 +130,20 @@ class MediaResolverService {
           ContentResolverCommand.getStreams(id: parts.localId),
         ),
       );
-    } on PluginException catch (e) {
+    } on PluginException catch (e, stack) {
+      AppLogger.error(
+        'MediaResolver',
+        'PluginException resolving "${track.title}" (${parts.pluginId})',
+        error: e,
+        stackTrace: stack,
+      );
       if (e is PluginNotLoadedException) {
         GlobalEventBus.instance.emitError(
           AppError.pluginNotLoaded(pluginId: parts.pluginId, mediaId: track.id),
         );
       } else {
         GlobalEventBus.instance.emitError(
-          AppError.pluginError(
-            pluginId: parts.pluginId,
-            message: e.message,
-          ),
+          AppError.pluginError(pluginId: parts.pluginId, message: e.message),
         );
       }
       rethrow;
@@ -146,6 +154,10 @@ class MediaResolverService {
         if (streams.isEmpty) {
           throw Exception('No streams returned for "${track.title}"');
         }
+        AppLogger.info(
+          'MediaResolver',
+          'Available streams (${streams.length}): ${streams.map((s) => '${s.quality.name}/${s.format}(c=${Uri.tryParse(s.url)?.queryParameters['c']})').join(', ')}',
+        );
 
         final storedQuality = await _settingsDao.getSettingStr(
           SettingKeys.strmQuality,
@@ -186,7 +198,10 @@ class MediaResolverService {
           );
         }
 
-        log('Resolved stream: $streamUrl', name: 'MediaResolverService');
+        AppLogger.info(
+          'MediaResolver',
+          'Resolved stream (${selectedStream?.quality.name}, headers=${selectedStream?.headers}): $streamUrl',
+        );
         return ResolvedMediaSource(
           uri: uri,
           isOffline: false,
@@ -233,5 +248,3 @@ class MediaResolverService {
     );
   }
 }
-
-

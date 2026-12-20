@@ -30,7 +30,7 @@ class TrackDAO {
   /// they were added to before the re-upsert).
   Future<int> upsertTrack(Track track) async {
     final isar = await _db;
-    return isar.writeTxnSync(() => upsertTrackInTransaction(isar, track));
+    return isar.writeTxn(() async => upsertTrackInTransaction(isar, track));
   }
 
   /// Insert or replace many tracks in a single transaction.
@@ -39,7 +39,7 @@ class TrackDAO {
   /// Preserves existing Isar ids to avoid breaking IsarLink references.
   Future<List<int>> upsertTracks(List<Track> tracks) async {
     final isar = await _db;
-    return isar.writeTxnSync(() =>
+    return isar.writeTxn(() async =>
         [for (final track in tracks) upsertTrackInTransaction(isar, track)]);
   }
 

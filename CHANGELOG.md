@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.8.8] - 2026-12-20
+
+### Added
+- **Screen, BLoC, Playback & Stream Logcat Logging**: Added centralized `AppLogger`, `AppRouteObserver`, and `AppBlocObserver` to log route transitions, BLoC/Cubit errors, playback/skip actions, stream resolution, and native `libmpv` errors to Android `logcat` and `<appSuppDir>/error_crash.log`.
+
+### Fixed
+- **Automatic Plugin Updates**: Fixed `PluginBootstrapService` to unload active plugins before upgrading and stop treating `PluginInstallStatus.pluginLoaded` as a completed install; also runs automatic repository update checks on app resume (`AppLifecycleState.resumed`).
+- **Stream `User-Agent` Header Handling**: Updated `PlayerEngine` to apply `User-Agent` via `mpv`'s `user-agent` property before opening/preloading streams.
+- **CloudSync Isar Write Race**: Changed `TrackDAO.upsertTrack` and `TrackDAO.upsertTracks` from `writeTxnSync` to async `writeTxn` so concurrent CloudSync/AutoSync operations queue cleanly without `IsarError`.
+
 ## [1.8.5] - 2026-12-02
 
 ### Fixed

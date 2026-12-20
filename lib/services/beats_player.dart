@@ -11,6 +11,7 @@ import 'package:beats_music/core/models/media_playlist_model.dart';
 import 'package:beats_music/core/constants/sentinel_values.dart';
 import 'package:beats_music/core/constants/setting_keys.dart';
 import 'package:beats_music/core/di/service_locator.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/plugins/utils/media_id.dart';
 import 'package:beats_music/plugins/errors/plugin_exceptions.dart';
 import 'package:beats_music/screens/widgets/snackbar.dart';
@@ -1248,6 +1249,7 @@ class BeatsMusicPlayer extends BaseAudioHandler with SeekHandler, QueueHandler {
 
   @override
   Future<void> skipToNext() async {
+    AppLogger.info('Player', 'skipToNext requested (current=${_queueManager.currentTrack?.title})');
     _errorHandler.resetCircuitBreaker(); // User intent: reset errors
     await _internalSkipToNext();
   }
@@ -1272,6 +1274,7 @@ class BeatsMusicPlayer extends BaseAudioHandler with SeekHandler, QueueHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    AppLogger.info('Player', 'skipToPrevious requested (current=${_queueManager.currentTrack?.title}, pos=${engine.position.inSeconds}s)');
     _errorHandler.resetCircuitBreaker(); // User intent: reset errors
     await _internalSkipToPrevious();
   }
@@ -1300,6 +1303,7 @@ class BeatsMusicPlayer extends BaseAudioHandler with SeekHandler, QueueHandler {
 
   @override
   Future<void> skipToQueueItem(int index) async {
+    AppLogger.info('Player', 'skipToQueueItem(index=$index)');
     _errorHandler.resetCircuitBreaker(); // User intent: reset errors
     // Guard exactly like _internalSkipToNext so a stale completion event
     // from the previous track cannot race with the user's explicit jump and

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:beats_music/core/constants/setting_keys.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/plugins/errors/plugin_exceptions.dart';
 import 'package:beats_music/plugins/models/plugin_repository.dart';
 import 'package:beats_music/plugins/utils/plugin_constants.dart';
@@ -65,6 +66,7 @@ class PluginBootstrapService {
   static const Duration syncGap = Duration(minutes: 30);
 
   static bool _bootstrapDone = false;
+  static bool _isSyncing = false;
 
   static bool get bootstrapDone => _bootstrapDone;
 
@@ -221,6 +223,19 @@ class PluginBootstrapService {
             final file = File('${tmpDir.path}/${plugin.assetName}');
             await file.writeAsBytes(bytes, flush: true);
 
+            if (local != null &&
+                pluginService.getLoadedPlugins().contains(plugin.id)) {
+              try {
+                await pluginService.unloadPlugin(
+                  pluginId: plugin.id,
+                  pluginType: local.pluginType,
+                );
+              } catch (e) {
+                AppLogger.warn('PluginAutoUpdate',
+                    'Failed to unload ${plugin.id} before upgrade: $e');
+              }
+            }
+
             final result = await pluginService.installPlugin(
               packedFilePath: file.path,
               shouldLoad: true,
@@ -229,8 +244,7 @@ class PluginBootstrapService {
 
             final ok = result.status == PluginInstallStatus.installed ||
                 result.status == PluginInstallStatus.updated ||
-                result.status == PluginInstallStatus.alreadyInstalled ||
-                result.status == PluginInstallStatus.pluginLoaded;
+                result.status == PluginInstallStatus.alreadyInstalled;
 
             if (ok) {
               installed = true;
@@ -436,7 +450,13 @@ class PluginBootstrapService {
     required PluginRepositoryService repositoryService,
     required SettingsDAO settingsDao,
   }) async {
+    if (_isSyncing) {
+      AppLogger.info('PluginAutoUpdate', 'Sync already in progress, skipping.');
+      return;
+    }
+    _isSyncing = true;
     try {
+      AppLogger.info('PluginAutoUpdate', 'Checking repositories for plugin updates...');
       final countryCode =
           await CountryInfoService.resolveCountryCodeForPolicyCheck(
         settingsDao: settingsDao,
@@ -540,6 +560,10 @@ class PluginBootstrapService {
         }
         
         try {
+          AppLogger.info(
+            'PluginAutoUpdate',
+            'Updating plugin ${local.manifest.id} from ${local.manifest.version} to ${remote.version}',
+          );
           log('Updating plugin ${local.manifest.id} from version ${local.manifest.version} to ${remote.version}',
               name: 'PluginBootstrap');
           await _installRemotePluginWithRetry(
@@ -549,9 +573,19 @@ class PluginBootstrapService {
             countryCode: countryCode,
           );
           pluginsToLoad.add(pluginId);
+          AppLogger.info(
+            'PluginAutoUpdate',
+            'Successfully auto-updated ${local.manifest.id} to ${remote.version}',
+          );
         } on PluginCountryRestrictedException {
           continue;
-        } catch (e) {
+        } catch (e, stack) {
+          AppLogger.error(
+            'PluginAutoUpdate',
+            'Auto-update failed for $pluginId',
+            error: e,
+            stackTrace: stack,
+          );
           log('Auto-update failed for $pluginId: $e', name: 'PluginBootstrap');
         }
       }
@@ -567,9 +601,21 @@ class PluginBootstrapService {
         SettingKeys.pluginRepositoryLastSync,
         DateTime.now().toUtc().toIso8601String(),
       );
+      AppLogger.info(
+        'PluginAutoUpdate',
+        'Repository sync finished (updated/installed: ${pluginsToLoad.length}).',
+      );
     } catch (e, stack) {
+      AppLogger.error(
+        'PluginAutoUpdate',
+        'Background plugin sync failed',
+        error: e,
+        stackTrace: stack,
+      );
       log('Background plugin sync failed',
           error: e, stackTrace: stack, name: 'PluginBootstrap');
+    } finally {
+      _isSyncing = false;
     }
   }
 
@@ -588,16 +634,44 @@ class PluginBootstrapService {
         final file = File('${tmpDir.path}/${plugin.assetName}');
         await file.writeAsBytes(bytes, flush: true);
 
+        if (pluginService.getLoadedPlugins().contains(plugin.id)) {
+          final available = await _safeGetAvailable(pluginService);
+          final localInfo = available
+              .where((p) => p.manifest.id == plugin.id)
+              .firstOrNull;
+          if (localInfo != null) {
+            try {
+              await pluginService.unloadPlugin(
+                pluginId: plugin.id,
+                pluginType: localInfo.pluginType,
+              );
+              AppLogger.info(
+                'PluginAutoUpdate',
+                'Unloaded ${plugin.id} prior to auto-update',
+              );
+            } catch (e) {
+              AppLogger.warn(
+                'PluginAutoUpdate',
+                'Failed to unload ${plugin.id} prior to auto-update: $e',
+              );
+            }
+          }
+        }
+
         final result = await pluginService.installPlugin(
           packedFilePath: file.path,
           shouldLoad: true,
           policyCountryCode: countryCode,
         );
 
+        AppLogger.info(
+          'PluginAutoUpdate',
+          'Install result for ${plugin.id}: ${result.status.name}',
+        );
+
         final ok = result.status == PluginInstallStatus.installed ||
             result.status == PluginInstallStatus.updated ||
-            result.status == PluginInstallStatus.alreadyInstalled ||
-            result.status == PluginInstallStatus.pluginLoaded;
+            result.status == PluginInstallStatus.alreadyInstalled;
         if (ok) {
           return;
         }

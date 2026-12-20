@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer';
 
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -33,7 +34,11 @@ class VolumeFader {
   Timer? _timer;
 
   Future<void> fade(
-      Player player, double startVol, double endVol, Duration duration) async {
+    Player player,
+    double startVol,
+    double endVol,
+    Duration duration,
+  ) async {
     cancel();
     _cancelled = false;
     if (duration <= Duration.zero) {
@@ -119,15 +124,19 @@ class PlayerEngine {
   /// Native EOF can reset the reported position before notifying completion.
   Duration get recoveryPosition => _lastPlaybackPosition;
 
-  final BehaviorSubject<EngineState> _stateSubject =
-      BehaviorSubject.seeded(EngineState.idle);
+  final BehaviorSubject<EngineState> _stateSubject = BehaviorSubject.seeded(
+    EngineState.idle,
+  );
   final BehaviorSubject<bool> _playingSubject = BehaviorSubject.seeded(false);
-  final BehaviorSubject<Duration> _positionSubject =
-      BehaviorSubject.seeded(Duration.zero);
-  final BehaviorSubject<Duration> _durationSubject =
-      BehaviorSubject.seeded(Duration.zero);
-  final BehaviorSubject<Duration> _bufferedSubject =
-      BehaviorSubject.seeded(Duration.zero);
+  final BehaviorSubject<Duration> _positionSubject = BehaviorSubject.seeded(
+    Duration.zero,
+  );
+  final BehaviorSubject<Duration> _durationSubject = BehaviorSubject.seeded(
+    Duration.zero,
+  );
+  final BehaviorSubject<Duration> _bufferedSubject = BehaviorSubject.seeded(
+    Duration.zero,
+  );
   final BehaviorSubject<double> _volumeSubject = BehaviorSubject.seeded(1.0);
   final BehaviorSubject<double> _speedSubject = BehaviorSubject.seeded(1.0);
 
@@ -162,8 +171,9 @@ class PlayerEngine {
   final BehaviorSubject<List<double>> _eqBandGainsSubject =
       BehaviorSubject.seeded(List.filled(10, 0.0));
   bool _skipSilenceEnabled = false;
-  final BehaviorSubject<bool> _skipSilenceSubject =
-      BehaviorSubject.seeded(false);
+  final BehaviorSubject<bool> _skipSilenceSubject = BehaviorSubject.seeded(
+    false,
+  );
 
   Stream<bool> get equalizerEnabledStream => _eqEnabledSubject.stream;
   Stream<List<double>> get equalizerBandGainsStream =>
@@ -172,14 +182,24 @@ class PlayerEngine {
   Stream<bool> get skipSilenceStream => _skipSilenceSubject.stream;
 
   PlayerEngine({Player? playerA, Player? playerB}) {
-    _playerA = playerA ??
+    _playerA =
+        playerA ??
         Player(
-            configuration: const PlayerConfiguration(
-                title: 'BloomeeTunes', bufferSize: 4 * 1024 * 1024));
-    _playerB = playerB ??
+          configuration: const PlayerConfiguration(
+            title: 'BloomeeTunes',
+            bufferSize: 4 * 1024 * 1024,
+            logLevel: MPVLogLevel.error,
+          ),
+        );
+    _playerB =
+        playerB ??
         Player(
-            configuration: const PlayerConfiguration(
-                title: 'BloomeeTunes', bufferSize: 4 * 1024 * 1024));
+          configuration: const PlayerConfiguration(
+            title: 'BloomeeTunes',
+            bufferSize: 4 * 1024 * 1024,
+            logLevel: MPVLogLevel.error,
+          ),
+        );
 
     _nativeConfiguration = Future.wait([
       _configureNativePlayer(_playerA),
@@ -207,11 +227,17 @@ class PlayerEngine {
         await native.setProperty('demuxer-max-bytes', '${4 * 1024 * 1024}');
         await native.setProperty('demuxer-max-back-bytes', '${1024 * 1024}');
         await native.setProperty('network-timeout', '15');
-        await native.setProperty('stream-lavf-o',
-            'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5');
+        await native.setProperty(
+          'stream-lavf-o',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
+        );
       } catch (error, stack) {
-        log('Could not configure native playback buffering',
-            name: 'PlayerEngine', error: error, stackTrace: stack);
+        log(
+          'Could not configure native playback buffering',
+          name: 'PlayerEngine',
+          error: error,
+          stackTrace: stack,
+        );
       }
     }
   }
@@ -239,9 +265,9 @@ class PlayerEngine {
       _activePlayerSubject
           .switchMap((p) => p.stream.buffering)
           .listen((_) => _deriveState()),
-      _activePlayerSubject
-          .switchMap((p) => p.stream.completed)
-          .listen((completed) {
+      _activePlayerSubject.switchMap((p) => p.stream.completed).listen((
+        completed,
+      ) {
         if (completed && _hasMedia && !_disposed && !_crossfadeTriggered) {
           final pos = recoveryPosition;
           final dur = _durationSubject.value;
@@ -251,10 +277,13 @@ class PlayerEngine {
           // finish. Treating it as a completion silently skipped the track.
           final endedUnplayed = dur <= Duration.zero && pos <= Duration.zero;
           if (endedEarly || endedUnplayed) {
-            log('Abnormal EOF detected (pos: $pos, dur: $dur). Routing to error handler.',
-                name: 'PlayerEngine');
+            log(
+              'Abnormal EOF detected (pos: $pos, dur: $dur). Routing to error handler.',
+              name: 'PlayerEngine',
+            );
             _triggerEngineFailure(
-                'Abnormal EOF: Connection dropped prematurely');
+              'Abnormal EOF: Connection dropped prematurely',
+            );
           } else {
             _handleCompletion();
           }
@@ -269,6 +298,20 @@ class PlayerEngine {
       _playerB.stream.error.listen((error) {
         unawaited(_handlePlayerDiagnostic(_playerB, error));
       }),
+      _playerA.stream.log.listen((entry) {
+        if (entry.level == 'error' ||
+            entry.level == 'fatal' ||
+            entry.level == 'warn') {
+          AppLogger.warn('MPV:A', '[${entry.prefix}] ${entry.text}');
+        }
+      }),
+      _playerB.stream.log.listen((entry) {
+        if (entry.level == 'error' ||
+            entry.level == 'fatal' ||
+            entry.level == 'warn') {
+          AppLogger.warn('MPV:B', '[${entry.prefix}] ${entry.text}');
+        }
+      }),
       _playerA.stream.volume.listen((v) => _playerAVolume = v),
       _playerB.stream.volume.listen((v) => _playerBVolume = v),
     ];
@@ -276,6 +319,7 @@ class PlayerEngine {
 
   Future<void> _handlePlayerDiagnostic(Player player, String error) async {
     if (_disposed) return;
+    AppLogger.warn('PlayerEngine', 'Native diagnostic: $error');
     log('Native diagnostic: $error', name: 'PlayerEngine');
     final native = player.platform;
     if (native is! NativePlayer) {
@@ -410,10 +454,42 @@ class PlayerEngine {
     _stateSubject.add(EngineState.loading);
   }
 
-  Future<EngineResult> openDirect(Uri uri,
-      {Map<String, String>? httpHeaders,
-      bool autoPlay = true,
-      Duration? initialPosition}) async {
+  Future<Map<String, String>?> _applyPlayerHeaders(
+    Player player,
+    Map<String, String>? httpHeaders,
+  ) async {
+    String? userAgent;
+    Map<String, String>? remaining;
+
+    if (httpHeaders != null && httpHeaders.isNotEmpty) {
+      remaining = <String, String>{};
+      for (final entry in httpHeaders.entries) {
+        if (entry.key.toLowerCase() == 'user-agent') {
+          userAgent = entry.value;
+        } else {
+          remaining[entry.key] = entry.value;
+        }
+      }
+      if (remaining.isEmpty) remaining = null;
+    }
+
+    final native = player.platform;
+    if (native is NativePlayer) {
+      try {
+        await native.setProperty('user-agent', userAgent ?? 'libmpv');
+      } catch (e) {
+        AppLogger.warn('PlayerEngine', 'Failed to set user-agent property: $e');
+      }
+    }
+    return remaining;
+  }
+
+  Future<EngineResult> openDirect(
+    Uri uri, {
+    Map<String, String>? httpHeaders,
+    bool autoPlay = true,
+    Duration? initialPosition,
+  }) async {
     if (_disposed) return EngineFailure('Engine disposed');
     _switchingTrack = false;
     _lastPlaybackPosition = initialPosition ?? Duration.zero;
@@ -435,10 +511,15 @@ class PlayerEngine {
       await _nativeConfiguration;
       if (_disposed || _generation != gen) return EngineCanceled();
       await _active.setVolume(_userVolume * 100.0);
+      final filteredHeaders = await _applyPlayerHeaders(_active, httpHeaders);
       await _active.open(
-          Media(uri.toString(),
-              httpHeaders: httpHeaders, start: initialPosition),
-          play: autoPlay);
+        Media(
+          uri.toString(),
+          httpHeaders: filteredHeaders,
+          start: initialPosition,
+        ),
+        play: autoPlay,
+      );
       if (_disposed || _generation != gen) return EngineCanceled();
 
       _hasMedia = true;
@@ -496,11 +577,14 @@ class PlayerEngine {
         try {
           await newPlayer.play();
         } catch (e) {
-          log('Socket dropped while idle on standby. Executing fallback re-open.',
-              name: 'PlayerEngine');
+          log(
+            'Socket dropped while idle on standby. Executing fallback re-open.',
+            name: 'PlayerEngine',
+          );
           await newPlayer.open(
-              Media(nextUri.toString(), httpHeaders: nextHeaders),
-              play: true);
+            Media(nextUri.toString(), httpHeaders: nextHeaders),
+            play: true,
+          );
         }
       }
 
@@ -564,11 +648,14 @@ class PlayerEngine {
       try {
         await newPlayer.play();
       } catch (e) {
-        log('Socket dropped while idle on standby. Executing fallback re-open.',
-            name: 'PlayerEngine');
+        log(
+          'Socket dropped while idle on standby. Executing fallback re-open.',
+          name: 'PlayerEngine',
+        );
         await newPlayer.open(
-            Media(nextUri.toString(), httpHeaders: nextHeaders),
-            play: true);
+          Media(nextUri.toString(), httpHeaders: nextHeaders),
+          play: true,
+        );
       }
 
       if (_generation != gen || _disposed) {
@@ -630,8 +717,10 @@ class PlayerEngine {
       return;
     }
     _isTransitioning = true;
-    final startVol = (_aIsActive ? _playerAVolume : _playerBVolume)
-        .clamp(0.0, _userVolume * 100.0);
+    final startVol = (_aIsActive ? _playerAVolume : _playerBVolume).clamp(
+      0.0,
+      _userVolume * 100.0,
+    );
     _oldPlayerFader.cancel();
     _oldPlayerFader.fade(player, startVol, 0.0, duration);
     _fadeOutCleanupTimer?.cancel();
@@ -699,8 +788,11 @@ class PlayerEngine {
     final actualDuration = _active.state.duration;
     if (actualDuration <= Duration.zero) return;
     final clamped = Duration(
-        milliseconds:
-            position.inMilliseconds.clamp(0, actualDuration.inMilliseconds));
+      milliseconds: position.inMilliseconds.clamp(
+        0,
+        actualDuration.inMilliseconds,
+      ),
+    );
     _lastPlaybackPosition = clamped;
     await _active.seek(clamped);
   }
@@ -724,10 +816,13 @@ class PlayerEngine {
   Future<void> setLoopMode(LoopMode mode) async {
     if (_disposed) return;
     _loopMode = mode;
-    final mpvMode =
-        mode == LoopMode.one ? PlaylistMode.single : PlaylistMode.none;
-    await Future.wait(
-        [_playerA.setPlaylistMode(mpvMode), _playerB.setPlaylistMode(mpvMode)]);
+    final mpvMode = mode == LoopMode.one
+        ? PlaylistMode.single
+        : PlaylistMode.none;
+    await Future.wait([
+      _playerA.setPlaylistMode(mpvMode),
+      _playerB.setPlaylistMode(mpvMode),
+    ]);
   }
 
   Future<bool> preloadNext(Uri uri, {Map<String, String>? httpHeaders}) async {
@@ -751,8 +846,11 @@ class PlayerEngine {
       if (_disposed) return false;
       _nativeDiagnostics.remove(_standby);
       await _standby.setVolume(0);
-      await _standby.open(Media(uri.toString(), httpHeaders: httpHeaders),
-          play: false);
+      final filteredHeaders = await _applyPlayerHeaders(_standby, httpHeaders);
+      await _standby.open(
+        Media(uri.toString(), httpHeaders: filteredHeaders),
+        play: false,
+      );
       _preloadedNextUri = uri;
       _preloadedNextHeaders = httpHeaders;
       _standbyPreloaded = true;
@@ -792,12 +890,16 @@ class PlayerEngine {
     await _applyEqualizer();
   }
 
-  Future<void> setEqualizerBandGain(int bandIndex, double gain,
-      {bool immediate = false}) async {
+  Future<void> setEqualizerBandGain(
+    int bandIndex,
+    double gain, {
+    bool immediate = false,
+  }) async {
     if (bandIndex < 0 || bandIndex >= _eqBands.length) return;
     _eqBands[bandIndex].gain = gain.clamp(_eqMinGainDb, _eqMaxGainDb);
-    _eqBandGainsSubject
-        .add(_eqBands.map((b) => b.gain).toList(growable: false));
+    _eqBandGainsSubject.add(
+      _eqBands.map((b) => b.gain).toList(growable: false),
+    );
     if (!_eqEnabled) return;
     if (immediate) {
       _eqApplyDebounceTimer?.cancel();
@@ -807,15 +909,19 @@ class PlayerEngine {
     _scheduleEqualizerApply();
   }
 
-  Future<void> setEqualizerBandGains(List<double> gains,
-      {bool immediate = false}) async {
-    final count =
-        gains.length < _eqBands.length ? gains.length : _eqBands.length;
+  Future<void> setEqualizerBandGains(
+    List<double> gains, {
+    bool immediate = false,
+  }) async {
+    final count = gains.length < _eqBands.length
+        ? gains.length
+        : _eqBands.length;
     for (var i = 0; i < count; i++) {
       _eqBands[i].gain = gains[i].clamp(_eqMinGainDb, _eqMaxGainDb);
     }
-    _eqBandGainsSubject
-        .add(_eqBands.map((b) => b.gain).toList(growable: false));
+    _eqBandGainsSubject.add(
+      _eqBands.map((b) => b.gain).toList(growable: false),
+    );
     if (!_eqEnabled) return;
     if (immediate) {
       _eqApplyDebounceTimer?.cancel();
@@ -829,8 +935,9 @@ class PlayerEngine {
     for (final band in _eqBands) {
       band.gain = 0.0;
     }
-    _eqBandGainsSubject
-        .add(_eqBands.map((b) => b.gain).toList(growable: false));
+    _eqBandGainsSubject.add(
+      _eqBands.map((b) => b.gain).toList(growable: false),
+    );
     _eqApplyDebounceTimer?.cancel();
     await _applyEqualizer();
   }
@@ -860,8 +967,10 @@ class PlayerEngine {
     if (_disposed) return;
     try {
       final filter = _buildAudioFilter();
-      log('Applying EQ filter: ${filter.isEmpty ? '<off>' : filter}',
-          name: 'PlayerEngine');
+      log(
+        'Applying EQ filter: ${filter.isEmpty ? '<off>' : filter}',
+        name: 'PlayerEngine',
+      );
 
       if (_isTransitioning) {
         // During crossfade, only update the new active player (post-swap).

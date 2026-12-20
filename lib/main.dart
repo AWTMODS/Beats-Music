@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 import 'dart:io' as io;
 import 'package:beats_music/services/auth_service.dart';
 import 'package:beats_music/services/shared_url_resolver_service.dart';
@@ -40,6 +39,7 @@ import 'package:beats_music/services/bootstrap.dart';
 import 'package:beats_music/services/keyboard_shortcuts_service.dart';
 import 'package:beats_music/services/shortcut_indicator_service.dart';
 import 'package:beats_music/core/theme/app_theme.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/services/import_export_service.dart';
 import 'package:beats_music/utils/ticker.dart';
 import 'package:beats_music/utils/url_checker.dart';
@@ -96,10 +96,10 @@ void processIncomingIntent(SharedMedia sharedMedia) {
       _handleYoutubeVideoIntent(content);
     } else {
       SnackbarService.showMessage(
-          'Open the Import screen in Library to import from this URL.');
+        'Open the Import screen in Library to import from this URL.',
+      );
     }
-  } else if (
-      sharedMedia.attachments != null &&
+  } else if (sharedMedia.attachments != null &&
       sharedMedia.attachments!.isNotEmpty) {
     final attachment = sharedMedia.attachments!.first;
     if (attachment != null) {
@@ -121,7 +121,8 @@ Future<void> _handleYoutubeVideoIntent(String url) async {
 
   if (result.status == SharedUrlResolveStatus.noResolver) {
     SnackbarService.showMessage(
-        'No loaded content resolver can handle this URL.');
+      'No loaded content resolver can handle this URL.',
+    );
     return;
   }
 
@@ -171,30 +172,25 @@ Future<void> setHighRefreshRate() async {
 }
 
 void _log(String msg) {
-  developer.log(msg, name: 'MAIN');
-  io.stderr.writeln(msg);
+  AppLogger.info('MAIN', msg);
 }
 
 Future<void> main() async {
   _log('[MAIN] Starting main()...');
   WidgetsFlutterBinding.ensureInitialized();
   GestureBinding.instance.resamplingEnabled = true;
+  Bloc.observer = AppBlocObserver();
 
   FlutterError.onError = (FlutterErrorDetails details) {
-    try {
-      io.File('error_crash.log').writeAsStringSync(
-        '=== FLUTTER ERROR ===\n'
-        'Exception: ${details.exception}\n'
-        'Context: ${details.context}\n'
-        'Library: ${details.library}\n'
-        'Stack:\n${details.stack}\n'
-        '=====================\n',
-        mode: io.FileMode.append,
-      );
-    } catch (_) {}
+    AppLogger.error(
+      'FlutterError',
+      '${details.context ?? 'UI error'} (${details.library ?? 'unknown'})',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
 
     // Completely swallow expected network image exceptions (like HTTP 404s)
-    if (details.library == 'image resource service' || 
+    if (details.library == 'image resource service' ||
         details.exception is NetworkImageLoadException) {
       return;
     }
@@ -210,7 +206,7 @@ Future<void> main() async {
       } catch (_) {}
       return;
     }
-    
+
     if (details.exception is io.SocketException ||
         details.exception is io.HandshakeException ||
         details.exception is io.HttpException) {
@@ -225,17 +221,12 @@ Future<void> main() async {
   };
 
   ErrorWidget.builder = (FlutterErrorDetails details) {
-    try {
-      io.File('error_crash.log').writeAsStringSync(
-        '=== ERROR WIDGET CRASH ===\n'
-        'Exception: ${details.exception}\n'
-        'Context: ${details.context}\n'
-        'Library: ${details.library}\n'
-        'Stack:\n${details.stack}\n'
-        '==========================\n',
-        mode: io.FileMode.append,
-      );
-    } catch (_) {}
+    AppLogger.error(
+      'ErrorWidget',
+      'Widget build failed (${details.context ?? 'unknown'})',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
     return Container(
       color: const Color(0xFFB71C1C),
       padding: const EdgeInsets.all(16),
@@ -256,8 +247,9 @@ Future<void> main() async {
   // Kick off independent startup tasks concurrently to eliminate splash screen delay
   final Future<SharedPreferences?> prefsFuture = () async {
     try {
-      return await SharedPreferences.getInstance()
-          .timeout(const Duration(seconds: 2));
+      return await SharedPreferences.getInstance().timeout(
+        const Duration(seconds: 2),
+      );
     } catch (e) {
       _log('[MAIN] SharedPreferences failed or timed out: $e');
       return null;
@@ -283,31 +275,46 @@ Future<void> main() async {
       _log('[MAIN] Firebase initialized successfully');
 
       PlatformDispatcher.instance.onError = (error, stack) {
+        AppLogger.error(
+          'PlatformDispatcher',
+          'Uncaught async/platform error',
+          error: error,
+          stackTrace: stack,
+        );
         if (error is NetworkImageLoadException) {
-          return true; 
+          return true;
         }
 
         // If the app is launched in background or transitioning and an activity is not attached,
         // treat noActivity platform exceptions as non-fatal warnings rather than fatal crashes
         if (error is PlatformException &&
             (error.code == 'noActivity' ||
-             (error.message?.contains('Activity not attached') ?? false))) {
+                (error.message?.contains('Activity not attached') ?? false))) {
           try {
-            FirebaseCrashlytics.instance.recordError(error, stack, fatal: false);
+            FirebaseCrashlytics.instance.recordError(
+              error,
+              stack,
+              fatal: false,
+            );
           } catch (_) {}
           return true;
         }
-        
-        bool isNetworkError = error is io.SocketException || 
-                              error is io.HandshakeException || 
-                              error is io.HttpException;
-        
+
+        bool isNetworkError =
+            error is io.SocketException ||
+            error is io.HandshakeException ||
+            error is io.HttpException;
+
         try {
-          FirebaseCrashlytics.instance.recordError(error, stack, fatal: !isNetworkError);
+          FirebaseCrashlytics.instance.recordError(
+            error,
+            stack,
+            fatal: !isNetworkError,
+          );
         } catch (_) {}
         return true;
       };
-      
+
       // Small delay to allow Firebase Auth to restore the user session
       await Future.delayed(const Duration(milliseconds: 100));
     } catch (e) {
@@ -340,6 +347,7 @@ Future<void> main() async {
     _log('[MAIN] Calling bootstrapApp()...');
     try {
       await bootstrapApp();
+      AppLogger.setLogDirectory(DBProvider.appSuppDir);
       _log('[MAIN] bootstrapApp() succeeded');
     } catch (e, stack) {
       _log('[MAIN] FATAL ERROR in bootstrapApp(): $e\n$stack');
@@ -352,7 +360,9 @@ Future<void> main() async {
   _log('[MAIN] Initializing player...');
   BeatsMusicPlayer? player;
   try {
-    player = await PlayerInitializer().getBeatsMusicPlayer().timeout(const Duration(seconds: 5));
+    player = await PlayerInitializer().getBeatsMusicPlayer().timeout(
+      const Duration(seconds: 5),
+    );
     _activePlayer = player;
     _log('[MAIN] Player initialized successfully');
   } catch (e, stack) {
@@ -360,10 +370,7 @@ Future<void> main() async {
   }
 
   // Ensure remaining parallel initialization tasks have completed
-  await Future.wait([
-    firebaseFuture,
-    notificationFuture,
-  ]);
+  await Future.wait([firebaseFuture, notificationFuture]);
   final prefs = await prefsFuture;
 
   _log('[MAIN] Checking preferences...');
@@ -383,10 +390,14 @@ Future<void> main() async {
     debugPrint("Firebase Auth check failed: $e");
   }
 
-  _log('[MAIN] isLoggedIn=$isLoggedIn, userEmail=$userEmail, loginSkipped=$loginSkipped');
+  _log(
+    '[MAIN] isLoggedIn=$isLoggedIn, userEmail=$userEmail, loginSkipped=$loginSkipped',
+  );
 
   if (isLoggedIn) {
-    _log('[MAIN] User is logged in ($userEmail). Starting AutoSync in background...');
+    _log(
+      '[MAIN] User is logged in ($userEmail). Starting AutoSync in background...',
+    );
     AutoSyncService().startAutoSync();
   }
 
@@ -397,25 +408,27 @@ Future<void> main() async {
   } else {
     AppRouter.initialRoute = '/Explore';
   }
-  
+
   _log('[MAIN] Initial Route set to: ${AppRouter.initialRoute}');
 
   _log('[MAIN] Calling runApp()...');
   if (player != null) {
     runApp(MyApp(player: player));
   } else {
-    runApp(MaterialApp(
-      home: Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(
-          child: Text(
-            'Error starting audio player.\nPlease restart the app.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white, fontSize: 16),
+    runApp(
+      MaterialApp(
+        home: Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: Text(
+              'Error starting audio player.\nPlease restart the app.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
   _log('[MAIN] runApp() called!');
 }
@@ -443,7 +456,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    
+
     _appLinks = AppLinks();
     _initDeepLinks();
 
@@ -474,7 +487,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
     // Check if app was cold-launched by tapping a notification
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final coldLaunchPayload = NotificationManager().consumePendingTapPayload();
+      final coldLaunchPayload = NotificationManager()
+          .consumePendingTapPayload();
       if (coldLaunchPayload != null) {
         _handleNotificationTap(coldLaunchPayload);
       }
@@ -485,7 +499,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (songId.isEmpty) return;
 
     debugPrint('Main: Notification tap received for songId: $songId');
-    
+
     try {
       final track = await TrackDAO(DBProvider.db).getTrackByMediaId(songId);
       if (track != null) {
@@ -549,20 +563,25 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         final email = prefs.getString('magic_link_email');
 
         if (email != null) {
-          debugPrint("Main: Magic Link detected for $email. Completing sign-in...");
-          final userCredential = await AuthService().completeSignInWithEmailLink(email, link);
+          debugPrint(
+            "Main: Magic Link detected for $email. Completing sign-in...",
+          );
+          final userCredential = await AuthService()
+              .completeSignInWithEmailLink(email, link);
 
           if (userCredential != null && mounted) {
             // Clear used email
             await prefs.remove('magic_link_email');
-            
+
             // Navigate to explore
             AppRouter.globalRouter.go('/Explore');
-            
-            SnackbarService.showMessage("Welcome back! Signed in with Magic Link.");
+
+            SnackbarService.showMessage(
+              "Welcome back! Signed in with Magic Link.",
+            );
           }
         } else {
-           debugPrint("Main: Magic Link detected but no cached email found.");
+          debugPrint("Main: Magic Link detected but no cached email found.");
         }
       } catch (e) {
         debugPrint("Deep Link Auth Error: $e");
@@ -572,7 +591,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       // User left the app - schedule a suggestion for later
       NotificationManager().scheduleReengagementNotification();
     } else if (state == AppLifecycleState.resumed) {
@@ -580,6 +600,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       NotificationManager().cancelReengagementNotification();
       if (io.Platform.isAndroid) {
         setHighRefreshRate();
+      }
+      if (!_onboardingPending && !_bootstrapPending) {
+        _runPluginSyncIfDue();
       }
     }
   }
@@ -617,8 +640,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       }
     }
   }
-
-
 
   @override
   Widget build(BuildContext context) {
@@ -684,9 +705,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           lazy: true,
         ),
         BlocProvider(
-          create: (_) => SettingsCubit(
-            SettingsRepository(SettingsDAO(DBProvider.db)),
-          ),
+          create: (_) =>
+              SettingsCubit(SettingsRepository(SettingsDAO(DBProvider.db))),
           lazy: false, // Critical for theming
         ),
         BlocProvider(
@@ -697,21 +717,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
         BlocProvider(
           create: (context) => TimerBloc(
-              ticker: const Ticker(),
-              BeatsPlayer: context.read<BeatsPlayerCubit>()),
+            ticker: const Ticker(),
+            BeatsPlayer: context.read<BeatsPlayerCubit>(),
+          ),
         ),
-        BlocProvider(
-          create: (_) => ConnectivityCubit(),
-          lazy: false,
-        ),
+        BlocProvider(create: (_) => ConnectivityCubit(), lazy: false),
         BlocProvider(
           create: (_) => CurrentPlaylistCubit(playlistDao: playlistDao),
           lazy: true,
         ),
-        BlocProvider(
-          create: (_) => RecentlyCubit(historyDao),
-          lazy: true,
-        ),
+        BlocProvider(create: (_) => RecentlyCubit(historyDao), lazy: true),
         BlocProvider(
           create: (_) => HistoryCubit(historyDao: historyDao),
           lazy: true,
@@ -729,14 +744,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ),
           lazy: true,
         ),
-        BlocProvider(
-          create: (_) => ContentImportCubit(),
-          lazy: true,
-        ),
-        BlocProvider(
-          create: (_) => AddToPlaylistCubit(),
-          lazy: true,
-        ),
+        BlocProvider(create: (_) => ContentImportCubit(), lazy: true),
+        BlocProvider(create: (_) => AddToPlaylistCubit(), lazy: true),
         BlocProvider(
           create: (_) => SearchSuggestionBloc(
             searchHistoryDao: SearchHistoryDAO(DBProvider.db),
@@ -774,23 +783,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           lazy: false,
         ),
         BlocProvider(
-          create: (_) => GlobalEventsCubit(
-            settingsDao: SettingsDAO(DBProvider.db),
-          ),
+          create: (_) =>
+              GlobalEventsCubit(settingsDao: SettingsDAO(DBProvider.db)),
           lazy: true,
         ),
-        BlocProvider(
-          create: (_) => PlayerOverlayCubit(),
-          lazy: true,
-        ),
-        BlocProvider(
-          create: (_) => ShortcutIndicatorCubit(),
-          lazy: true,
-        ),
-        BlocProvider(
-          create: (_) => LocalMusicCubit(),
-          lazy: true,
-        ),
+        BlocProvider(create: (_) => PlayerOverlayCubit(), lazy: true),
+        BlocProvider(create: (_) => ShortcutIndicatorCubit(), lazy: true),
+        BlocProvider(create: (_) => LocalMusicCubit(), lazy: true),
         BlocProvider(
           create: (_) => RecommendationCubit(
             pluginService: ServiceLocator.pluginService,
@@ -798,10 +797,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ),
           lazy: true,
         ),
-        BlocProvider(
-          create: (_) => JamSessionCubit(),
-          lazy: true,
-        ),
+        BlocProvider(create: (_) => JamSessionCubit(), lazy: true),
       ],
       child: BlocBuilder<SettingsCubit, SettingsState>(
         builder: (context, settingsState) {
@@ -821,7 +817,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                     const Breakpoint(start: 451, end: 800, name: TABLET),
                     const Breakpoint(start: 801, end: 1920, name: DESKTOP),
                     const Breakpoint(
-                        start: 1921, end: double.infinity, name: '4K'),
+                      start: 1921,
+                      end: double.infinity,
+                      name: '4K',
+                    ),
                   ],
                   child: GlobalEventListener(
                     navigatorKey: GlobalRoutes.globalRouterKey,
@@ -845,12 +844,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 class CustomScrollBehavior extends MaterialScrollBehavior {
   @override
   Set<PointerDeviceKind> get dragDevices => {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.invertedStylus,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+  };
 }
-
-

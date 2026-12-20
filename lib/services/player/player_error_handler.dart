@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:math';
 import 'package:beats_music/core/models/exported.dart';
+import 'package:beats_music/core/utils/app_logger.dart';
 import 'package:beats_music/plugins/errors/plugin_exceptions.dart';
 import 'package:beats_music/screens/widgets/snackbar.dart';
 import 'package:rxdart/rxdart.dart';
@@ -160,6 +161,11 @@ class PlayerErrorHandler {
     if (!lastError.isClosed) {
       lastError.add(error);
     }
+    AppLogger.error(
+      'PlayerError',
+      '$type: $message (track=${track.title}, id=${track.id})',
+      error: originalError,
+    );
     dev.log('Player error processed: $error', name: 'PlayerErrorHandler');
 
     try {
