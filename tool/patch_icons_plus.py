@@ -4,7 +4,7 @@
 Flutter 3.50.1 / Dart 3.14 marks `IconData` as `final class IconData`, which
 causes `icons_plus` 5.0.0's `*IconData extends IconData` wrapper classes to fail
 compilation on clean CI runners. This script removes those wrapper classes and
-uses `IconData(...)` directly.
+rewrites `<Wrapper>(codePoint)` to `IconData(codePoint, fontFamily: ..., fontPackage: ...)`.
 """
 
 from __future__ import annotations
@@ -15,9 +15,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 CLASS_PATTERN = re.compile(
-    r"class\s+(\w+)\s+extends\s+IconData\s*\{[^}]*\}\s*",
+    r"class\s+(\w+)\s+extends\s+IconData\s*\{([^}]*)\}\s*",
     re.MULTILINE | re.DOTALL,
 )
+FONT_FAMILY_PATTERN = re.compile(r"fontFamily\s*:\s*['\"]([^'\"]+)['\"]")
+FONT_PACKAGE_PATTERN = re.compile(r"fontPackage\s*:\s*['\"]([^'\"]+)['\"]")
 
 
 def find_icons_plus_dir(repo_root: Path) -> Path:
@@ -49,13 +51,35 @@ def patch_icons_plus(icons_dir: Path) -> int:
     patched_files = 0
     for dart_file in sorted(src_dir.glob("*.dart")):
         content = dart_file.read_text(encoding="utf-8")
-        matches = CLASS_PATTERN.findall(content)
+        matches = list(CLASS_PATTERN.finditer(content))
         if not matches:
             continue
 
         updated = CLASS_PATTERN.sub("", content)
-        for wrapper_name in matches:
-            updated = re.sub(rf"\b{re.escape(wrapper_name)}\(", "IconData(", updated)
+        for m in matches:
+            wrapper_name = m.group(1)
+            class_body = m.group(2)
+
+            ff_match = FONT_FAMILY_PATTERN.search(class_body)
+            fp_match = FONT_PACKAGE_PATTERN.search(class_body)
+            font_family = ff_match.group(1) if ff_match else None
+            font_package = fp_match.group(1) if fp_match else "icons_plus"
+
+            extra_args = ""
+            if font_family:
+                extra_args += f", fontFamily: '{font_family}'"
+            if font_package:
+                extra_args += f", fontPackage: '{font_package}'"
+
+            call_pattern = re.compile(rf"\b{re.escape(wrapper_name)}\(([^)]*)\)")
+
+            def _replace_call(cm: re.Match[str], extra: str = extra_args) -> str:
+                args = cm.group(1).strip()
+                if "fontFamily" in args or not extra:
+                    return f"IconData({args})"
+                return f"IconData({args}{extra})"
+
+            updated = call_pattern.sub(_replace_call, updated)
 
         if updated != content:
             dart_file.write_text(updated, encoding="utf-8")
