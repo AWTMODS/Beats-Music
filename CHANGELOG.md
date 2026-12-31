@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.8.9] - 2026-12-31
+
+### Added
+- **VPN Detection & Playback Warning**: Added active VPN detection in `ConnectivityCubit` (`ConnectivityResult.vpn` on startup and network changes) and a dismissible `GlobalEventListener` warning when a VPN is active so users know playback may be affected.
+- **Equalizer Gain Labels**: Added dB gain labels above equalizer nodes in `EqualizerView` and unified graph padding constants.
+
+### Changed
+- **Mini Player Performance**: Reduced continuous repainting in `MiniPlayerWidget` by replacing the animated wave custom painter with a static equalizer icon and wrapping the progress bar in a `RepaintBoundary`.
+
+### Fixed
+- **Windows Audio & Tray Shutdown**: Upgraded `audio_service_win` to `^0.1.1`, added explicit window hide and `window.Destroy()` before `CoUninitialize()` on `WM_QUIT` in `windows/runner/main.cpp`, and guarded `DesktopTray` tooltip updates when the tray is unavailable.
+- **Equalizer Repainting**: Preserved previous gain lists in `EqualizerView` so `shouldRepaint` detects changes reliably and disposed `TextPainter` instances.
+- **French Localization**: Translated `pluginManagerStatusActive` and `pluginManagerStatusInactive` to `Actif` and `Inactif` in `app_fr.arb` and `app_localizations_fr.dart`.
+
 ## [1.8.8] - 2026-12-20
 
 ### Added

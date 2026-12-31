@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:developer';
 import 'package:beats_music/blocs/global_events/global_events_cubit.dart';
+import 'package:beats_music/blocs/internet_connectivity/cubit/connectivity_cubit.dart';
 import 'package:beats_music/core/events/global_event_bus.dart';
+import 'package:beats_music/core/theme/app_theme.dart';
 import 'package:beats_music/l10n/app_localizations.dart';
 import 'package:beats_music/screens/screen/common_views/changelog_reader.dart';
 import 'package:beats_music/screens/widgets/beats_ui_kit/beats_dialog.dart';
@@ -30,6 +32,8 @@ class GlobalEventListener extends StatefulWidget {
 class _GlobalEventListenerState extends State<GlobalEventListener> {
   StreamSubscription<PluginManagerEvent>? _pluginSub;
   StreamSubscription<AppError>? _appErrorSub;
+  StreamSubscription<bool>? _vpnSub;
+  bool _hasWarnedVpn = false;
 
   /// Rate-limit snackbars: track last message + timestamp to avoid flooding.
   String? _lastSnackbarMessage;
@@ -53,12 +57,43 @@ class _GlobalEventListenerState extends State<GlobalEventListener> {
     super.initState();
     _pluginSub = PluginEventBus.instance.events.listen(_onPluginEvent);
     _appErrorSub = GlobalEventBus.instance.errors.listen(_onAppError);
+
+    final connectivityCubit = context.read<ConnectivityCubit>();
+    _vpnSub = connectivityCubit.vpnStream.listen(_onVpnChanged);
+    if (connectivityCubit.isVpnActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && connectivityCubit.isVpnActive) {
+          _onVpnChanged(true);
+        }
+      });
+    }
+  }
+
+  void _onVpnChanged(bool isVpnActive) {
+    if (!isVpnActive) {
+      _hasWarnedVpn = false;
+      return;
+    }
+    if (_hasWarnedVpn) return;
+    _hasWarnedVpn = true;
+    SnackbarService.showMessage(
+      'VPN detected. Music may not play properly while VPN is active.',
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+        label: 'OK',
+        textColor: Default_Theme.accentColor2,
+        onPressed: () {
+          SnackbarService.messengerKey.currentState?.hideCurrentSnackBar();
+        },
+      ),
+    );
   }
 
   @override
   void dispose() {
     _pluginSub?.cancel();
     _appErrorSub?.cancel();
+    _vpnSub?.cancel();
     super.dispose();
   }
 

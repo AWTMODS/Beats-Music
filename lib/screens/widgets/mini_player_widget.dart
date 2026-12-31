@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:beats_music/blocs/add_to_playlist/cubit/add_to_playlist_cubit.dart';
@@ -60,11 +59,10 @@ class MiniPlayerCard extends StatefulWidget {
 }
 
 class _MiniPlayerCardState extends State<MiniPlayerCard>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   double _dragOffset = 0;
   double _snapStartOffset = 0;
   late final AnimationController _snapController;
-  late final AnimationController _waveController;
 
   static const double _cardHeight = 72;
   static const double _artworkSize = 52;
@@ -77,29 +75,6 @@ class _MiniPlayerCardState extends State<MiniPlayerCard>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     )..addListener(_onSnapTick);
-
-    _waveController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-    );
-
-    _syncAnimations();
-  }
-
-  @override
-  void didUpdateWidget(covariant MiniPlayerCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.state.isPlaying != widget.state.isPlaying) {
-      _syncAnimations();
-    }
-  }
-
-  void _syncAnimations() {
-    if (widget.state.isPlaying) {
-      _waveController.repeat();
-    } else {
-      _waveController.stop();
-    }
   }
 
   void _onSnapTick() {
@@ -117,7 +92,6 @@ class _MiniPlayerCardState extends State<MiniPlayerCard>
     _snapController
       ..removeListener(_onSnapTick)
       ..dispose();
-    _waveController.dispose();
     super.dispose();
   }
 
@@ -190,7 +164,6 @@ class _MiniPlayerCardState extends State<MiniPlayerCard>
                         Expanded(
                           child: _TrackInfo(
                             song: song,
-                            waveController: _waveController,
                             isPlaying: widget.state.isPlaying,
                           ),
                         ),
@@ -344,12 +317,10 @@ class _Artwork extends StatelessWidget {
 
 class _TrackInfo extends StatelessWidget {
   final dynamic song;
-  final AnimationController waveController;
   final bool isPlaying;
 
   const _TrackInfo({
     required this.song,
-    required this.waveController,
     required this.isPlaying,
   });
 
@@ -362,7 +333,7 @@ class _TrackInfo extends StatelessWidget {
         Row(
           children: [
             if (isPlaying) ...[
-              _NowPlayingWave(controller: waveController),
+              const Icon(Icons.equalizer, color: Colors.white, size: 18),
               const SizedBox(width: 7),
             ],
             Expanded(
@@ -397,63 +368,6 @@ class _TrackInfo extends StatelessWidget {
       ],
     );
   }
-}
-
-class _NowPlayingWave extends StatelessWidget {
-  final AnimationController controller;
-  const _NowPlayingWave({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        return CustomPaint(
-          size: const Size(18, 14),
-          painter: _WavePainter(
-            progress: controller.value,
-            color: Colors.white,
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _WavePainter extends CustomPainter {
-  final double progress;
-  final Color color;
-
-  _WavePainter({required this.progress, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    const barCount = 4;
-    final spacing = size.width / barCount;
-
-    for (int i = 0; i < barCount; i++) {
-      final phase = i * 0.8;
-      final amplitude = size.height * 0.4;
-      final wave = sin((progress * 2 * pi) + phase);
-      final barHeight = (amplitude * (wave + 1) / 2) + (size.height * 0.15);
-
-      final x = (i * spacing) + spacing / 2;
-      final top = (size.height - barHeight) / 2;
-      final bottom = top + barHeight;
-
-      canvas.drawLine(Offset(x, top), Offset(x, bottom), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WavePainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }
 
 class _PlayPauseButton extends StatelessWidget {
@@ -561,61 +475,62 @@ class _GlowingProgressBar extends StatelessWidget {
       left: 0,
       right: 0,
       height: 3,
-      child: StreamBuilder<ProgressBarStreams>(
-        stream: context.watch<BeatsPlayerCubit>().progressStreams,
-        builder: (context, snapshot) {
-          double fraction = 0;
-          if (snapshot.hasData && snapshot.data!.duration != Duration.zero) {
-            fraction = (snapshot.data!.position.inMilliseconds /
-                    snapshot.data!.duration.inMilliseconds)
-                .clamp(0.0, 1.0);
-          }
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth * fraction;
-              return Stack(
-                children: [
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    width: width,
-                    height: 6,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        boxShadow: [
-                          BoxShadow(
-                            color: Default_Theme.accentColor2
-                                .withValues(alpha: 0.6),
-                            blurRadius: 8,
-                            spreadRadius: 1,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    height: 3,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
+      child: RepaintBoundary(
+        child: StreamBuilder<ProgressBarStreams>(
+          stream: context.watch<BeatsPlayerCubit>().progressStreams,
+          builder: (context, snapshot) {
+            double fraction = 0;
+            if (snapshot.hasData && snapshot.data!.duration != Duration.zero) {
+              fraction = (snapshot.data!.position.inMilliseconds /
+                      snapshot.data!.duration.inMilliseconds)
+                  .clamp(0.0, 1.0);
+            }
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth * fraction;
+                return Stack(
+                  children: [
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
                       width: width,
-                      decoration: BoxDecoration(
-                        borderRadius: const BorderRadius.horizontal(
-                          right: Radius.circular(2),
+                      height: 6,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          boxShadow: [
+                            BoxShadow(
+                              color: Default_Theme.accentColor2
+                                  .withValues(alpha: 0.6),
+                              blurRadius: 8,
+                              spreadRadius: 1,
+                            ),
+                          ],
                         ),
-                        gradient: LinearGradient(colors: [
-                          Colors.white.withValues(alpha: 0.8),
-                          Colors.white.withValues(alpha: 0.6),
-                        ]),
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      height: 3,
+                      child: Container(
+                        width: width,
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(2),
+                          ),
+                          gradient: LinearGradient(colors: [
+                            Colors.white.withValues(alpha: 0.8),
+                            Colors.white.withValues(alpha: 0.6),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
